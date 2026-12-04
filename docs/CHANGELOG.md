@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.7 — optional Menu Framework shortcut recovery
+
+- Adds **PartyFrames Light / Keybinding** to a compatible SKSE Menu Framework 3.x installation, detected dynamically. The normal Magelight menu remains available without that framework; missing required exports disable only the optional page with a log explanation.
+- Press-to-bind captures a key and any Shift/Ctrl/Alt combination into a draft. Pure modifier presses keep listening; Escape, menu close or a 30-second timeout cancel capture. Save binding applies the draft; discard/default controls and a mouse-operated key selector provide recovery without pressing a conflicting key.
+- Temporarily guards the framework's own toggle during capture until the captured key is released, restoring its previous enabled state. PartyFrames' shortcut is ignored while framework menus block input. Other plugins and system overlays may still intercept/react to input; there is no universal conflict detector.
+- **Open PartyFrames layout editor** closes the framework menu and queues a game-thread Magelight handoff after menus release input. It requires a loaded game and times out rather than opening unexpectedly later.
+- Binding changes merge into existing validated settings and use the existing JSON save path. Rendering/input callbacks exchange binding requests with the game thread rather than accessing game settings directly.
+- Four native suites pass, including a new capture/transfer suite, and existing browser checks pass. Optional SDK symbols were checked against the installed framework; DLL imports have no framework dependency. Actual framework rendering, live capture and menu handoff remain untested in game.
+
 ## 0.4.6 — default-on horse exclusion
 
 - Adds **Exclude horses** under Follower selection, on by default, including when an older settings file lacks the key. Uses Skyrim's built-in horse-keyword classification; modded horses carrying that keyword are covered too.

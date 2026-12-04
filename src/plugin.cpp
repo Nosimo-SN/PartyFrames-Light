@@ -4,6 +4,7 @@
 #include "SurvivalBridge.h"
 #include "CanineBridge.h"
 #include "OverheadBridge.h"
+#include "MenuFrameworkBridge.h"
 #include <wincrypt.h>
 
 namespace {
@@ -113,6 +114,7 @@ void PublishConfig(bool includeSettings=true)
     LogSettings();
     hotkey = config["hotkey"].get<unsigned>();
     modifiers = (config["shift"].get<bool>() ? 1u : 0u) | (config["ctrl"].get<bool>() ? 2u : 0u) | (config["alt"].get<bool>() ? 4u : 0u);
+    PartyLight::SyncFrameworkBinding({hotkey.load(),modifiers.load()});
     Send(hud,"partyConfig",config);
     if(includeSettings) {
         Send(settings,"partyRuntime",{{"vr",REL::Module::IsVR()}});
@@ -126,6 +128,16 @@ void PublishConfig(bool includeSettings=true)
         if(result!=ML::Result::Ok) SKSE::log::warn("VR settings chord binding returned {}",static_cast<int>(result));
     }
 }
+bool SaveSettings()
+{
+    auto path=DataPath()/L"SKSE"/L"Plugins"/L"PartyLight.json";
+    auto temp=path;temp+=L".tmp";
+    std::ofstream file(temp,std::ios::binary|std::ios::trunc);
+    file<<config.dump(2);file.close();
+    const bool saved=file && MoveFileExW(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
+    if(!saved) SKSE::log::warn("Could not save settings to {}",Utf8(path));
+    return saved;
+}
 void OnSettings(ML::ViewId, const char* text, void*)
 {
     if (!text || std::strlen(text) > 65536) return;
@@ -135,12 +147,7 @@ void OnSettings(ML::ViewId, const char* text, void*)
         try {
             config = Validate(json::parse(*value));
             PublishConfig(false);
-            auto path = DataPath()/L"SKSE"/L"Plugins"/L"PartyLight.json";
-            auto temp = path; temp += L".tmp";
-            std::ofstream file(temp, std::ios::binary|std::ios::trunc);
-            file << config.dump(2); file.close();
-            if (!file || !MoveFileExW(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
-                SKSE::log::warn("Could not save settings to {}", Utf8(path));
+            SaveSettings();
         } catch (const std::exception& e) { SKSE::log::warn("Settings rejected: {}", e.what()); }
     },copy);
     if (result != ML::Result::Ok) delete copy;
@@ -271,6 +278,23 @@ void Tick()
 {
     struct Complete { ~Complete() { pending = false; } } complete;
     if (!ready) return;
+    PartyLight::PollFrameworkMenu();
+    PartyLight::KeyBinding frameworkBinding;
+    if(PartyLight::TakeFrameworkBinding(frameworkBinding)) {
+        try {
+            config["hotkey"]=frameworkBinding.key;
+            config["shift"]=(frameworkBinding.modifiers&1u)!=0;
+            config["ctrl"]=(frameworkBinding.modifiers&2u)!=0;
+            config["alt"]=(frameworkBinding.modifiers&4u)!=0;
+            config=Validate(config);PublishConfig();
+            PartyLight::ReportFrameworkSave(SaveSettings());
+        } catch(const std::exception& e) {
+            SKSE::log::warn("Framework binding save failed: {}",e.what());PartyLight::ReportFrameworkSave(false);
+        }
+        toggleRequested=false;
+    }
+    static auto editorDeadline=std::chrono::steady_clock::time_point{};
+    if(PartyLight::TakeFrameworkEditorRequest()) editorDeadline=std::chrono::steady_clock::now()+5s;
     if (loadState.ConsumeReset()) {
         tracked.clear(); portraits.clear(); followerObservations.clear(); PartyLight::ResetSurvival(); PartyLight::ResetCanine(); toggleRequested=false;
         mod.v4()->ShowView(hud,false);
@@ -279,7 +303,17 @@ void Tick()
     auto* player = RE::PlayerCharacter::GetSingleton();
     auto* ui = RE::UI::GetSingleton();
     bool world = loadState.IsInGame() && player && player->Is3DLoaded() && ui && !ui->IsMenuOpen(RE::MainMenu::MENU_NAME) && !ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME);
-    if (toggleRequested.exchange(false) && world && (!ui->GameIsPaused() || mod.v4()->GetUIModeOwner()==mod.id())) {
+    if(editorDeadline!=std::chrono::steady_clock::time_point{}) {
+        const bool ownMode=mod.v4()->GetUIModeOwner()==mod.id();
+        if(world && (!ui->GameIsPaused() || ownMode) && !PartyLight::FrameworkBlocksShortcut() && (!mod.v4()->IsUIModeActive() || ownMode)) {
+            const auto result=mod.v4()->RequestUIMode(settings,ML::kUIModeFlagPause);
+            SKSE::log::info("Framework layout-editor handoff: {}",static_cast<int>(result));
+            editorDeadline={};
+        } else if(std::chrono::steady_clock::now()>=editorDeadline) {
+            SKSE::log::warn("Framework layout-editor handoff timed out: load a game and close other menus before opening it");editorDeadline={};
+        }
+    }
+    if (toggleRequested.exchange(false) && world && !PartyLight::FrameworkBlocksShortcut() && (!ui->GameIsPaused() || mod.v4()->GetUIModeOwner()==mod.id())) {
         if (mod.v4()->GetUIModeOwner()==mod.id()) OnClose(0,nullptr,nullptr);
         else if (!mod.v4()->IsUIModeActive()) mod.v4()->RequestUIMode(settings,ML::kUIModeFlagPause);
     }
@@ -353,7 +387,7 @@ class Input final : public RE::BSTEventSink<RE::InputEvent*> {
 public:
     RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* events, RE::BSTEventSource<RE::InputEvent*>*) override
     {
-        if (!events || !ready) return RE::BSEventNotifyControl::kContinue;
+        if (!events || !ready || PartyLight::FrameworkBlocksShortcut()) return RE::BSEventNotifyControl::kContinue;
         for (auto* event = *events; event; event = event->next) {
             auto* button = event->AsButtonEvent();
             if (!button || button->GetDevice()!=RE::INPUT_DEVICE::kKeyboard || !button->IsDown() || button->GetIDCode()!=hotkey.load()) continue;
@@ -414,7 +448,7 @@ void OnMessage(SKSE::MessagingInterface::Message* message)
     mod.onClose(settings,[](ML::ViewId) { mod.v4()->ShowView(settings,false); });
     auto* input = RE::BSInputDeviceManager::GetSingleton();
     if(input) input->AddEventSink(new Input);
-    ready=true; PublishConfig();
+    ready=true; PublishConfig();PartyLight::InitializeFrameworkMenu();
     std::thread([] {
         for (;;) {
             std::this_thread::sleep_for(100ms);
@@ -423,7 +457,7 @@ void OnMessage(SKSE::MessagingInterface::Message* message)
             });
         }
     }).detach();
-    SKSE::log::info("PartyFrames Light 0.4.6 ready; runtime {}; settings hotkey scancode {} modifiers {}",REL::Module::IsVR()?"VR":"SE/AE",hotkey.load(),modifiers.load());
+    SKSE::log::info("PartyFrames Light 0.4.7 ready; runtime {}; settings hotkey scancode {} modifiers {}",REL::Module::IsVR()?"VR":"SE/AE",hotkey.load(),modifiers.load());
 }
 }
 SKSEPluginLoad(const SKSE::LoadInterface* skse)
