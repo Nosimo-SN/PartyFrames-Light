@@ -10,7 +10,7 @@ std::mutex mutex;
 KeyBinding active,draft;
 BindingCapture capture;
 std::atomic_bool available{},editorRequested{};
-std::atomic_uint bindingRequested{};
+BindingRequests bindingRequested;
 bool hotkeyGuard{},previousHotkey{},saving{};
 std::chrono::steady_clock::time_point captureDeadline;
 std::string status="Changes apply only when you click Save binding.";
@@ -26,6 +26,7 @@ void CancelCapture()
 }
 std::string KeyName(unsigned code)
 {
+    if(!code) return "Not set";
     wchar_t name[128]{};
     const LONG scan=static_cast<LONG>(((code&127u)<<16) | (code>=128?1u<<24:0));
     if(!GetKeyNameTextW(scan,name,128)) return std::format("Scan code {}",code);
@@ -35,6 +36,7 @@ std::string KeyName(unsigned code)
 }
 std::string BindingName(KeyBinding binding)
 {
+    if(!binding.key) return "Not set";
     std::string name;
     if(binding.modifiers&1) name+="Shift + ";
     if(binding.modifiers&2) name+="Ctrl + ";
@@ -61,6 +63,7 @@ void __stdcall Render()
     }
     Gui::BeginDisabled(capture.Busy());
     if(Gui::BeginCombo("Key (mouse fallback)",KeyName(draft.key).c_str())) {
+        if(Gui::Selectable("Not set",draft.key==0)) draft={};
         // Explicit known DirectInput keys; never infer bindings from virtual-key numbers.
         constexpr unsigned keys[]{59,60,61,62,63,64,65,66,67,68,87,88,199,207,210,211,197,200,208,203,205,201,209,
             30,48,46,32,18,33,34,35,23,36,37,38,50,49,24,25,16,19,31,20,22,47,17,45,21,44,
@@ -70,14 +73,16 @@ void __stdcall Render()
     }
     for(auto [label,mask]:{std::pair{"Require Shift",1u},{"Require Ctrl",2u},{"Require Alt",4u}}) {
         bool checked=(draft.modifiers&mask)!=0;
+        Gui::BeginDisabled(!draft.key);
         if(Gui::Checkbox(label,&checked)) draft.modifiers=checked?(draft.modifiers|mask):(draft.modifiers&~mask);
+        Gui::EndDisabled();
     }
     if(Gui::Button("Save binding")) {
-        saving=true;bindingRequested=PackBinding(draft);status="Saving binding...";
+        saving=true;bindingRequested.Submit(draft);status="Saving binding...";
     }
     Gui::SameLine();
     if(Gui::Button("Discard changes")) {draft=active;status="Unsaved changes discarded.";}
-    if(Gui::Button("Restore default (Shift + F8)")) {draft={};status="Default selected. Click Save binding to apply.";}
+    if(Gui::Button("Clear binding / restore default")) {draft={};status="Not set selected. Click Save binding to apply.";}
     Gui::EndDisabled();
     if(Gui::Button("Open PartyFrames layout editor")) {
         CancelCapture();draft=active;status="Opening the layout editor after this menu closes.";
@@ -130,8 +135,7 @@ void SyncFrameworkBinding(KeyBinding binding)
 bool FrameworkBlocksShortcut() {return available && (MenuOpen() || MF::IsAnyBlockingWindowOpened());}
 bool TakeFrameworkBinding(KeyBinding& binding)
 {
-    const auto value=bindingRequested.exchange(0);if(!value) return false;
-    binding=UnpackBinding(value);return true;
+    return bindingRequested.Take(binding);
 }
 bool TakeFrameworkEditorRequest() {return editorRequested.exchange(false);}
 void ReportFrameworkSave(bool success)

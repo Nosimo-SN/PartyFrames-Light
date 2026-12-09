@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.8 — Magelight launcher card and unbound default shortcut
+
+- Registers a **PartyFrames Light** card using Magelight 1.11.0's launcher API, with a small portrait/name/vital-bars icon. Selecting it opens the existing paused settings/layout view through Magelight's own handoff. The view is registered for use over the game's main menu where Magelight supports main-menu pages.
+- Requires Magelight UI 1.11.0+. Open its mod list with the host's configured toggle (PageUp by default), then choose PartyFrames Light. Registration status and launcher availability are logged. If the player disables/hides the launcher, an existing shortcut, optional SMF page or config edit remains necessary.
+- Fresh settings default to **Not set** (`hotkey: 0`, no modifiers). JSON `null` is accepted as unbound too. Existing nonzero hotkeys are preserved on upgrade. The Magelight selector includes Not set and disables/clears modifiers when unbound.
+- The optional SMF page remains available and can save a cleared binding. Its default/clear action now selects Not set. Cross-thread requests distinguish an explicit zero binding from no pending request; disabled shortcuts never trigger.
+- Four native suites and browser checks pass, covering cleared request delivery, disabled matching, existing bound shortcuts, modifier normalization, UI default/select/clear behavior and prior HUD features. Launcher icon generation is reproducible with tools/build-launcher-icon.cjs. Actual launcher navigation and main-menu behavior still need in-game testing.
+
 ## 0.4.7 — optional Menu Framework shortcut recovery
 
 - Adds **PartyFrames Light / Keybinding** to a compatible SKSE Menu Framework 3.x installation, detected dynamically. The normal Magelight menu remains available without that framework; missing required exports disable only the optional page with a log explanation.

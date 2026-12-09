@@ -15,7 +15,7 @@ auto& mod = *new ML::MagelightMod;
 ML::ViewId hud{}, settings{};
 std::atomic_bool ready{}, pending{}, toggleRequested{};
 PartyLight::LoadState loadState;
-std::atomic_uint hotkey{66}, modifiers{1};
+std::atomic_uint hotkey{}, modifiers{};
 json config;
 std::map<RE::FormID, RE::ActorHandle> tracked;
 struct FollowerObservation {
@@ -57,7 +57,7 @@ json Defaults()
         {"barWidth",88},{"barHeight",13},{"gap",12},{"portraits",true},{"numbers",true},
         {"horizontal",false},{"maxRows",4},{"maxColumns",2},{"showSummons",false},{"distance",true},{"overheadDebug",false},
         {"showCasualFollowers",false},{"hideDistantCasualFollowers",true},{"casualFollowerRange",100.0},{"onlySeverCompanions",false},{"excludeHorses",true},
-        {"hotkey",66},{"shift",true},{"ctrl",false},{"alt",false},
+        {"hotkey",0},{"shift",false},{"ctrl",false},{"alt",false},
         {"vrButton",7},{"vrModifier",2},{"vrHand",1},{"cards",json::object()}};
 }
 json Validate(const json& input)
@@ -67,7 +67,7 @@ json Validate(const json& input)
         if (input.contains(key) && input[key].is_boolean()) out[key] = input[key];
     for (auto [key, low, high] : std::initializer_list<std::tuple<const char*,double,double>>{
         {"x",0,0.98},{"y",0,0.98},{"scale",0.5,3},{"portraitSize",24,140},
-        {"barWidth",55,240},{"barHeight",8,28},{"gap",0,80},{"hotkey",1,237},{"maxRows",1,12},{"maxColumns",1,12},{"casualFollowerRange",10,500}}) {
+        {"barWidth",55,240},{"barHeight",8,28},{"gap",0,80},{"hotkey",0,237},{"maxRows",1,12},{"maxColumns",1,12},{"casualFollowerRange",10,500}}) {
         if (input.contains(key) && input[key].is_number()) {
             double v = input[key].get<double>();
             if (std::isfinite(v)) out[key] = std::clamp(v,low,high);
@@ -93,6 +93,8 @@ json Validate(const json& input)
             if(std::find(allowed.begin(),allowed.end(),value)!=allowed.end()) out[key]=value;
         }
     }
+    out["hotkey"]=out["hotkey"].get<unsigned>();
+    if(out["hotkey"].get<unsigned>()==0) for(auto key:{"shift","ctrl","alt"}) out[key]=false;
     if(REL::Module::IsVR()) out["overheadDebug"]=false;
     return out;
 }
@@ -390,9 +392,9 @@ public:
         if (!events || !ready || PartyLight::FrameworkBlocksShortcut()) return RE::BSEventNotifyControl::kContinue;
         for (auto* event = *events; event; event = event->next) {
             auto* button = event->AsButtonEvent();
-            if (!button || button->GetDevice()!=RE::INPUT_DEVICE::kKeyboard || !button->IsDown() || button->GetIDCode()!=hotkey.load()) continue;
+            if (!button || button->GetDevice()!=RE::INPUT_DEVICE::kKeyboard || !button->IsDown()) continue;
             unsigned held = (GetAsyncKeyState(VK_SHIFT)&0x8000 ? 1u:0u) | (GetAsyncKeyState(VK_CONTROL)&0x8000 ? 2u:0u) | (GetAsyncKeyState(VK_MENU)&0x8000 ? 4u:0u);
-            if (held==modifiers.load()) toggleRequested = true;
+            if (PartyLight::MatchesBinding({hotkey.load(),modifiers.load()},button->GetIDCode(),held)) toggleRequested = true;
         }
         return RE::BSEventNotifyControl::kContinue;
     }
@@ -416,7 +418,7 @@ void OnMessage(SKSE::MessagingInterface::Message* message)
     config=Defaults();
     try { std::ifstream file(DataPath()/L"SKSE"/L"Plugins"/L"PartyLight.json"); if(file) config=Validate(json::parse(file)); }
     catch(const std::exception& e) { SKSE::log::warn("Using defaults: {}",e.what()); }
-    if (!mod.acquire("PartyLight","PartyFrames Light",1,9,0)) { SKSE::log::error("Magelight UI 1.9+ required"); return; }
+    if (!mod.acquire("PartyLight","PartyFrames Light",1,11,0)) { SKSE::log::error("Magelight UI 1.11+ required for the PartyFrames launcher card"); return; }
     auto sa = GetModuleHandleW(L"SeverActionsNative.dll");
     auto version = sa ? reinterpret_cast<VersionFn>(GetProcAddress(sa,"SAAPI_GetVersion")) : nullptr;
     if (version && version()>=1) busy=reinterpret_cast<BusyFn>(GetProcAddress(sa,"SAAPI_GetBusyReasons"));
@@ -435,6 +437,16 @@ void OnMessage(SKSE::MessagingInterface::Message* message)
     hud=mod.createView("hud",Utf8(base/L"hud"/L"index.html").c_str(),ML::Layer::Hud,{.fullscreen=true,.clickThrough=true,.onDomReady=OnReady});
     settings=mod.createView("settings",Utf8(base/L"settings"/L"index.html").c_str(),ML::Layer::Panel,{.fullscreen=true,.onDomReady=OnReady});
     if(!hud || !settings) { SKSE::log::error("View creation failed: {}",mod.v4()->GetLastErrorMessage(mod.id())); return; }
+    // Use the host's normal paused open/handoff; no custom key or menu stack.
+    const auto mainMenuResult=mod.v4()->SetViewMainMenu(settings,true);
+    const auto iconPath=Utf8(base.parent_path()/L"launcher-icon.png");
+    ML::LauncherEntryDesc entry{};
+    entry.size=sizeof(entry);entry.flags=ML::kLauncherFlagPause;
+    entry.title="PartyFrames Light";entry.iconPath=iconPath.c_str();
+    const auto launcherResult=mod.v4()->SetViewLauncherEntry(settings,&entry);
+    SKSE::log::info("Magelight PartyFrames card registration: {}; main-menu page: {}; launcher available: {}",static_cast<int>(launcherResult),static_cast<int>(mainMenuResult),mod.v4()->QueryCapability("launcher"));
+    if(launcherResult!=ML::Result::Ok) SKSE::log::error("Launcher card registration failed: {}",mod.v4()->GetLastErrorMessage(mod.id()));
+    if(!mod.v4()->QueryCapability("launcher")) SKSE::log::warn("Magelight launcher is disabled or has no opening chord; use an existing PartyFrames key, optional SMF page, or configure Magelight's launcher to reach settings");
     if(REL::Module::IsVR()) {
         ML::VRPlacementDesc placement{};
         placement.size=sizeof(placement);placement.mode=0;placement.distanceMeters=1.6f;placement.widthMeters=1.4f;
@@ -457,7 +469,7 @@ void OnMessage(SKSE::MessagingInterface::Message* message)
             });
         }
     }).detach();
-    SKSE::log::info("PartyFrames Light 0.4.7 ready; runtime {}; settings hotkey scancode {} modifiers {}",REL::Module::IsVR()?"VR":"SE/AE",hotkey.load(),modifiers.load());
+    SKSE::log::info("PartyFrames Light 0.4.8 ready; runtime {}; settings hotkey scancode {} modifiers {} (0 = not set)",REL::Module::IsVR()?"VR":"SE/AE",hotkey.load(),modifiers.load());
 }
 }
 SKSEPluginLoad(const SKSE::LoadInterface* skse)

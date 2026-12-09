@@ -19,3 +19,5 @@ Copy `build/PartyLight.dll` into `package/SKSE/Plugins/`, then archive the conte
 For UI checks, install Node.js and Playwright with Chromium. Set `PARTYLIGHT_PLAYWRIGHT` to your Playwright module if it is not on Node's module search path, then run `node verify-ui.cjs`. The script uses sample actors and writes screenshots into `verification/`. To regenerate the optional overhead icons, run `tools/build-overhead.cjs` with Playwright, then `tools/build-overhead-swf.py` with Python and Pillow. The generated SWF and rules are already included.
 
 Live Skyrim tests are still required for engine integration; unit/browser checks do not substitute for those.
+
+The bundled Magelight header is from upstream v1.11.0 for SetViewLauncherEntry. Regenerate the 128px launcher icon with `node tools/build-launcher-icon.cjs` using the same Playwright environment as the UI tests; SVG and generated PNG are included. The host remains a separate installation.

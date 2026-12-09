@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const editing = document.body.classList.contains('editing');
-  const defaults = {enabled:true,x:.01,y:.4,scale:1,portraitSize:60,barWidth:88,barHeight:13,gap:12,portraits:true,numbers:true,horizontal:false,maxRows:4,maxColumns:2,showSummons:false,distance:true,overheadDebug:false,showCasualFollowers:false,hideDistantCasualFollowers:true,casualFollowerRange:100,onlySeverCompanions:false,excludeHorses:true,hotkey:66,shift:true,ctrl:false,alt:false,vrButton:7,vrModifier:2,vrHand:1,cards:{}};
+  const defaults = {enabled:true,x:.01,y:.4,scale:1,portraitSize:60,barWidth:88,barHeight:13,gap:12,portraits:true,numbers:true,horizontal:false,maxRows:4,maxColumns:2,showSummons:false,distance:true,overheadDebug:false,showCasualFollowers:false,hideDistantCasualFollowers:true,casualFollowerRange:100,onlySeverCompanions:false,excludeHorses:true,hotkey:0,shift:false,ctrl:false,alt:false,vrButton:7,vrModifier:2,vrHand:1,cards:{}};
   const clone = value => JSON.parse(JSON.stringify(value));
   let config = clone(defaults), actors = [], selected = '', drag = null, saveTimer, sliderActive=false, pendingControls=false, vrRuntime=false;
   const images = new Map(), root = document.getElementById('party');
@@ -22,7 +22,7 @@
   }
   listen('partyConfig', value => {
     if (drag || sliderActive) return;
-    config = {...defaults,...value,cards:value.cards || {}}; render(); controls();
+    config = {...defaults,...value,cards:value.cards || {}}; if(!config.hotkey){config.hotkey=0;config.shift=config.ctrl=config.alt=false;} render(); controls();
   });
   listen('partyTheme',value=>{document.documentElement.dataset.theme=typeof value==='string'?value:'ledger';});
   listen('partyRuntime',value=>{vrRuntime=Boolean(value.vr);controls();});
@@ -210,9 +210,9 @@
     if(sliderActive){pendingControls=true;return;}
     const parent=document.getElementById('controls');parent.replaceChildren();
     const section=text=>parent.append(make('div','section',text));
-    function checkbox(key,label,target=config) {
+    function checkbox(key,label,target=config,disabled=false) {
       const row=make('div','control'),caption=make('label',null,label),input=make('input');
-      input.type='checkbox';input.checked=target[key] ?? config[key];
+      input.type='checkbox';input.checked=target[key] ?? config[key];input.disabled=disabled;
       input.onchange=()=>{target[key]=input.checked;render();save();};caption.append(input);row.append(caption);parent.append(row);
     }
     function range(key,label,min,max,step,target=config) {
@@ -257,11 +257,12 @@
       parent.append(make('p','hint','Default: hold left Grip and press X (A/X). The same chord closes settings. Use the Magelight laser to click and drag.'));
     }
     section(vrRuntime?'Keyboard fallback':'Settings hotkey');
-    const keys=[...Array.from({length:10},(_,i)=>['F'+(i+1),59+i]),['F11',87],['F12',88],['Home',199],['End',207],['Insert',210],['Delete',211],['Pause',197],...Object.entries({A:30,B:48,C:46,D:32,E:18,F:33,G:34,H:35,I:23,J:36,K:37,L:38,M:50,N:49,O:24,P:25,Q:16,R:19,S:31,T:20,U:22,V:47,W:17,X:45,Y:21,Z:44})];
+    const keys=[['Not set',0],...Array.from({length:10},(_,i)=>['F'+(i+1),59+i]),['F11',87],['F12',88],['Home',199],['End',207],['Insert',210],['Delete',211],['Pause',197],...Object.entries({A:30,B:48,C:46,D:32,E:18,F:33,G:34,H:35,I:23,J:36,K:37,L:38,M:50,N:49,O:24,P:25,Q:16,R:19,S:31,T:20,U:22,V:47,W:17,X:45,Y:21,Z:44})];
     const keySelect=make('select');for(const [label,scan] of keys) keySelect.append(new Option(label,String(scan)));
-    keySelect.value=String(Math.round(config.hotkey));keySelect.onchange=()=>{config.hotkey=Number(keySelect.value);save();};parent.append(keySelect);
-    checkbox('shift','Require Shift');checkbox('ctrl','Require Ctrl');checkbox('alt','Require Alt');
-    parent.append(make('p','hint','Both left and right modifier keys work. Unchecked modifiers must be released. The new binding applies immediately.'));
+    keySelect.setAttribute('aria-label','Settings hotkey');
+    keySelect.value=String(Math.round(config.hotkey));keySelect.onchange=()=>{config.hotkey=Number(keySelect.value);if(!config.hotkey)config.shift=config.ctrl=config.alt=false;controls();save();};parent.append(keySelect);
+    checkbox('shift','Require Shift',config,!config.hotkey);checkbox('ctrl','Require Ctrl',config,!config.hotkey);checkbox('alt','Require Alt',config,!config.hotkey);
+    parent.append(make('p','hint','Default: Not set. Open Magelight’s mod list (PageUp by default) and select PartyFrames Light. You can assign an optional shortcut here; either side of each modifier works, and unchecked modifiers must be released.'));
   }
   if(editing) {
     document.getElementById('close').onclick=()=>{clearTimeout(saveTimer);send('partySave',config);send('partyClose','');};

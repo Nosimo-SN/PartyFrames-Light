@@ -17,6 +17,11 @@ const actors = [member(1,'Celestine','Celestine.esp:000800'),member(2,'Hjalti','
   });
   await page.goto(pathToFileURL(path.join(root,'package/Magelight/PartyLight/views/settings/index.html')).href);
   await page.evaluate(({config,actors})=>{window.partyConfig(JSON.stringify(config));window.partyState(JSON.stringify(actors));},{config,actors});
+  assert.equal(config.hotkey,0);assert.equal(config.shift,false);
+  assert.equal(await page.getByRole('combobox',{name:'Settings hotkey'}).inputValue(),'0');
+  assert(await page.locator('.control').filter({hasText:'Require Shift'}).locator('input').isDisabled());
+  await page.getByRole('combobox',{name:'Settings hotkey'}).selectOption('66');
+  await page.locator('.control').filter({hasText:'Require Shift'}).locator('input').check();
   const overheadToggle=page.locator('.control').filter({hasText:'Hjalti overhead debug icons'}).locator('input');
   assert.equal(await overheadToggle.isChecked(),false);
   await overheadToggle.check();await page.waitForTimeout(220);
@@ -147,6 +152,13 @@ const actors = [member(1,'Celestine','Celestine.esp:000800'),member(2,'Hjalti','
   assert.equal(saved.onlySeverCompanions,true);
   assert.equal(saved.casualFollowerRange,200);
   assert.equal(saved.excludeHorses,false);
+  await page.getByRole('combobox',{name:'Settings hotkey'}).selectOption('66');
+  await page.locator('.control').filter({hasText:'Require Shift'}).locator('input').check();
+  await page.getByRole('combobox',{name:'Settings hotkey'}).selectOption('0');
+  await page.waitForTimeout(250);
+  const cleared=await page.evaluate(()=>window.sent.filter(m=>m.name==='partySave').at(-1).value);
+  assert.equal(cleared.hotkey,0);assert.equal(cleared.shift,false);assert.equal(cleared.ctrl,false);assert.equal(cleared.alt,false);
+  assert(await page.locator('.control').filter({hasText:'Require Shift'}).locator('input').isDisabled());
   await page.screenshot({path:path.join(root,'verification/follower-settings.png')});
   await page.evaluate(()=>window.partyRuntime(JSON.stringify({vr:true})));
   assert.equal(await page.getByText('VR settings shortcut',{exact:true}).count(),1);

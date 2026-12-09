@@ -7,6 +7,14 @@ int main()
 {
     KeyBinding draft;
     BindingCapture capture;
+    Require(draft==KeyBinding{0,0},"Fresh installs must not assign a shortcut");
+    Require(!MatchesBinding({},0,0) && !MatchesBinding({},66,1),"Disabled binding must never trigger, including code zero");
+    Require(MatchesBinding({66,1},66,1) && !MatchesBinding({66,1},66,0),"Existing bindings and exact modifiers remain supported");
+    BindingRequests requests;KeyBinding requested{66,1};
+    Require(!requests.Take(requested),"No request must be distinct from clearing a binding");
+    requests.Submit({0,7});
+    Require(requests.Take(requested) && requested==KeyBinding{0,0} && !requests.Take(requested),"An explicit clear must transfer once and normalize modifiers");
+    requests.Submit({67,5});Require(requests.Take(requested) && requested==KeyBinding{67,5},"Normal bindings must still transfer");
     Require(capture.Process(67,true,false,7,draft)==CaptureResult::Ignored,"Keys outside capture must not edit bindings");
     for(unsigned key=1;key<=237;++key) for(unsigned modifiers=0;modifiers<8;++modifiers)
         Require(UnpackBinding(PackBinding({key,modifiers}))==KeyBinding{key,modifiers},"Cross-thread binding transfer lost the key or modifier combination");
