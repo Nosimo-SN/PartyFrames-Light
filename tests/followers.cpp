@@ -144,6 +144,22 @@ int main()
     if(ClassifyFollower({.playerTeammate=true,.currentFollower=true},onlySever).included)
         throw std::runtime_error("Companions-only must still exclude independent faction followers");
     using PartyLight::HasSurvivalPenalty;
+    // Skipping recruitment lookups on unrelated actors must be semantically
+    // identical, including waits, camps and the existing option precedence.
+    for(auto flags:{0u,1u,1024u,1025u,1026u,1027u,1032u,1281u})
+        for(unsigned mask=0;mask<256;++mask) {
+            FollowerEvidence raw{
+                .severFlags=flags,.waiting=bool(mask&1),.engineFollowingPlayer=bool(mask&2),
+                .packageFollowingPlayer=bool(mask&4),.playerTeammate=bool(mask&8),
+                .campSandbox=bool(mask&16),.playerMinion=bool(mask&32),
+                .severFollowLink=bool(mask&64),.currentFollower=bool(mask&128)};
+            auto optimized=raw;
+            optimized.severFollowLink=raw.severFollowLink && (flags&1024u);
+            optimized.currentFollower=raw.currentFollower && raw.playerTeammate;
+            for(auto options:{FollowerOptions{},FollowerOptions{.showCasual=true,.hideDistantCasual=false,.showSummons=true},onlySever})
+                if(ClassifyFollower(raw,options)!=ClassifyFollower(optimized,options))
+                    throw std::runtime_error("Conditional recruitment lookups changed filter behavior");
+        }
     if(HasSurvivalPenalty(24.99f,1,true,true,false,false) || !HasSurvivalPenalty(25,1,true,true,false,false) ||
         HasSurvivalPenalty(100,0,true,true,false,false) || HasSurvivalPenalty(100,1,false,true,false,false) ||
         HasSurvivalPenalty(100,1,true,false,false,false) || HasSurvivalPenalty(100,1,true,true,true,false) ||

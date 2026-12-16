@@ -18,6 +18,17 @@ PartyLight::LoadState loadState;
 std::atomic_uint hotkey{}, modifiers{};
 json config;
 std::map<RE::FormID, RE::ActorHandle> tracked;
+// Copy handles during discovery; resolve and classify them in small game-thread
+// slices instead of doing every loaded/unloaded actor in a single task.
+struct ScanQueue {
+    std::vector<RE::ActorHandle> handles;
+    std::size_t cursor{};
+    bool Empty() const { return cursor>=handles.size(); }
+    void Clear() { handles.clear();cursor=0; }
+};
+ScanQueue priorityScan, backgroundScan;
+std::set<RE::FormID> engineFollowers;
+std::chrono::steady_clock::time_point nextScan{}, nextBackgroundScan{}, nextSlowScanLog{};
 struct FollowerObservation {
     PartyLight::FollowerEvidence evidence;
     PartyLight::FollowerDecision decision;
@@ -197,10 +208,12 @@ bool IsActive(RE::Actor* actor, const std::set<RE::FormID>& following)
         .engineFollowingPlayer=following.contains(actor->GetFormID()),
         .playerTeammate=actor->IsPlayerTeammate(),
         .playerMinion=minion,
-        .horse=actor->IsHorse(),
-        .severFollowLink=severFollowKeyword && actor->GetLinkedRef(severFollowKeyword)==player,
-        .currentFollower=currentFollowerFaction && actor->GetFactionRank(currentFollowerFaction,false)>=0
+        .horse=actor->IsHorse()
     };
+    // The policy consumes an SA link only for roster companions, and faction
+    // membership only with teammate state. Avoid engine lookups on every NPC.
+    evidence.severFollowLink=(flags&1024u) && severFollowKeyword && actor->GetLinkedRef(severFollowKeyword)==player;
+    evidence.currentFollower=evidence.playerTeammate && currentFollowerFaction && actor->GetFactionRank(currentFollowerFaction,false)>=0;
     if((flags&1u) && !(flags&1024u)) {
         auto* actorCell=actor->GetParentCell();auto* playerCell=player->GetParentCell();
         const bool sharedSpace=actorCell && playerCell && (actorCell==playerCell ||
@@ -303,6 +316,7 @@ void Tick()
     if(PartyLight::TakeFrameworkEditorRequest()) editorDeadline=std::chrono::steady_clock::now()+5s;
     if (loadState.ConsumeReset()) {
         tracked.clear(); portraits.clear(); followerObservations.clear(); PartyLight::ResetSurvival(); PartyLight::ResetCanine(); toggleRequested=false;
+        priorityScan.Clear();backgroundScan.Clear();engineFollowers.clear();nextScan={};nextBackgroundScan={};nextSlowScanLog={};
         mod.v4()->ShowView(hud,false);
         Send(hud,"partyReset",{}); Send(settings,"partyReset",{});
     }
@@ -327,36 +341,78 @@ void Tick()
     PartyLight::AllowOverhead(world && !ui->GameIsPaused() && !mod.v4()->IsUIModeActive() && config.value("overheadDebug",false));
     mod.v4()->ShowView(hud,visible);
     if (!world) return;
-    static auto nextScan = std::chrono::steady_clock::time_point{};
     auto now = std::chrono::steady_clock::now();
-    if (now >= nextScan) {
+    const auto scanStart=now;
+    if (now >= nextScan && priorityScan.Empty()) {
         nextScan = now + 1s;
+        priorityScan.Clear();
         if(getTheme) {
             char theme[64]{};
             if(getTheme(theme,sizeof(theme))>0) { Send(hud,"partyTheme",std::string(theme)); Send(settings,"partyTheme",std::string(theme)); }
         }
-        std::set<RE::FormID> following;
+        engineFollowers.clear();
+        std::set<std::uint32_t> queued;
+        const auto enqueue=[&](RE::ActorHandle handle) {
+            if(handle.native_handle() && queued.insert(handle.native_handle()).second) priorityScan.handles.push_back(handle);
+        };
+        // Existing companions are always checked first, including dismissal.
+        for(const auto& [id,handle]:tracked) enqueue(handle);
         if (auto* extra = player->extraList.GetByType<RE::ExtraFollower>())
             for (const auto& follower : extra->actorFollowers) if (auto a = follower.actor.get()) {
-                following.insert(a->GetFormID()); tracked[a->GetFormID()] = a->GetHandle();
+                engineFollowers.insert(a->GetFormID()); enqueue(a->GetHandle());
             }
-        if (auto* processes = RE::ProcessLists::GetSingleton()) processes->ForAllActors([](RE::Actor* actor) {
-            if (actor && !actor->IsPlayerRef()) {
-                if(config.value("overheadDebug",false)) PartyLight::CanineStatus(actor->GetFormID());
-                tracked[actor->GetFormID()] = actor->GetHandle();
+        if(auto* processes=RE::ProcessLists::GetSingleton())
+            for(const auto& handle:processes->highActorHandles) enqueue(handle);
+    }
+    if(now>=nextBackgroundScan && backgroundScan.Empty()) {
+        nextBackgroundScan=now+5s;
+        backgroundScan.Clear();
+        // Preserve discovery of low/unloaded quest and framework followers.
+        // Do not resolve handles or invoke other plugins under this loop.
+        if(auto* processes=RE::ProcessLists::GetSingleton())
+            for(auto* list:processes->allProcesses) if(list)
+                for(const auto& handle:*list) backgroundScan.handles.push_back(handle);
+    }
+    unsigned checked{};
+    RE::FormID slowActor{};
+    double slowActorMs{}, slowMembershipMs{}, slowPortraitMs{};
+    while(checked<32 && std::chrono::steady_clock::now()-scanStart<2ms) {
+        auto& queue=!priorityScan.Empty()?priorityScan:backgroundScan;
+        if(queue.Empty()) break;
+        auto handle=queue.handles[queue.cursor++];
+        ++checked;
+        const auto actorStart=std::chrono::steady_clock::now();
+        if(auto actor=handle.get()) {
+            const auto id=actor->GetFormID();
+            const bool active=IsActive(actor.get(),engineFollowers);
+            const auto membershipEnd=std::chrono::steady_clock::now();
+            if(active) {
+                tracked[id]=handle;
+                UpdatePortrait(actor.get());
+            } else {
+                tracked.erase(id);portraits.erase(id);
             }
-            return RE::BSContainer::ForEachResult::kContinue;
-        });
-        for (auto it = tracked.begin(); it != tracked.end();) {
-            auto a = it->second.get();
-            if (!a || !IsActive(a.get(),following)) {
-                if(!a) {
-                    if(followerObservations.erase(it->first)) SKSE::log::info("Follower excluded: [{:08X}]; state=reference-unavailable",it->first);
-                }
-                portraits.erase(it->first); it = tracked.erase(it);
+            const auto portraitEnd=std::chrono::steady_clock::now();
+            if(config.value("overheadDebug",false)) PartyLight::CanineStatus(id);
+            const auto elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-actorStart).count();
+            if(elapsed>slowActorMs) {
+                slowActorMs=elapsed;slowActor=id;
+                slowMembershipMs=std::chrono::duration<double,std::milli>(membershipEnd-actorStart).count();
+                slowPortraitMs=std::chrono::duration<double,std::milli>(portraitEnd-membershipEnd).count();
             }
-            else { UpdatePortrait(a.get()); ++it; }
         }
+    }
+    // Invalid handles must not leave stale cards/portraits behind.
+    for(auto it=tracked.begin();it!=tracked.end();) {
+        if(!it->second.get()) {
+            if(followerObservations.erase(it->first)) SKSE::log::info("Follower excluded: [{:08X}]; state=reference-unavailable",it->first);
+            portraits.erase(it->first);it=tracked.erase(it);
+        } else ++it;
+    }
+    const auto scanMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-scanStart).count();
+    if(scanMs>8.0 && now>=nextSlowScanLog) {
+        nextSlowScanLog=now+30s;
+        SKSE::log::warn("Slow follower scan slice: {:.2f} ms; checked {}; priority remaining {}; background remaining {}; slowest actor {:08X} {:.2f} ms (membership {:.2f}, portrait {:.2f}, other/debug {:.2f})",scanMs,checked,priorityScan.handles.size()-priorityScan.cursor,backgroundScan.handles.size()-backgroundScan.cursor,slowActor,slowActorMs,slowMembershipMs,slowPortraitMs,std::max(0.0,slowActorMs-slowMembershipMs-slowPortraitMs));
     }
     json actors = json::array();
     for (const auto& [id,handle] : tracked) if (auto a = handle.get()) {
@@ -478,7 +534,7 @@ void OnMessage(SKSE::MessagingInterface::Message* message)
             });
         }
     }).detach();
-    SKSE::log::info("PartyFrames Light 0.4.9 ready; runtime {}; settings hotkey scancode {} modifiers {} (0 = not set)",REL::Module::IsVR()?"VR":"SE/AE",hotkey.load(),modifiers.load());
+    SKSE::log::info("PartyFrames Light 0.4.10 ready; runtime {}; settings hotkey scancode {} modifiers {} (0 = not set); follower discovery budget 2 ms / 32 actors per tick",REL::Module::IsVR()?"VR":"SE/AE",hotkey.load(),modifiers.load());
 }
 }
 SKSEPluginLoad(const SKSE::LoadInterface* skse)

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.10 — spread follower discovery across game ticks
+
+- Replaces the once-per-second full actor classification with resumable game-thread slices: at most 32 actors, stopping between actors after 2 ms. Current party members and high-process actors take priority; low/unloaded actors are discovered in background passes. An individual engine/API call or portrait read cannot be interrupted by that budget.
+- Copies process-list handles without resolving and querying every actor in the collection loop. Checks SeverActions follow links only for roster companions and current-follower ranks only for teammates. The 0.4.9 recruitment/dismissal rules remain unchanged.
+- Queued handles are resolved when processed, and discovery state resets on save load/new game. Cards are removed only after classification or loss of the reference, not because a discovery pass is incomplete.
+- Logs scan slices exceeding 8 ms, at most once per 30 seconds, with remaining work and the slowest actor's membership/portrait/debug timing.
+- All four native test suites pass. Two local HitchHunter runs recorded no PartyLight tasks during hitch frames and no scan warnings above 8 ms; the 0.4.9 baseline recorded 35 PartyLight task entries in its first three minutes. These were gameplay comparisons, not controlled benchmarks or measurements of every task.
+
 ## 0.4.9 — retain recruited companions through package interruptions
 
 - Keeps recruited companions visible during combat, waiting and sandboxing using SeverActions' player follow LinkedRef and standard current-follower recruitment state, rather than requiring the current package to be Follow. Safe-interior waiting no longer vetoes a companion with live recruitment evidence.
