@@ -4,13 +4,13 @@ A small follower HUD for **Skyrim Special Edition and Anniversary Edition**, bui
 
 **[Download the SE/AE release](https://github.com/Nosimo-SN/PartyFrames-Light/releases/latest)** · [Report a problem](https://github.com/Nosimo-SN/PartyFrames-Light/issues)
 
-<img src="https://raw.githubusercontent.com/Nosimo-SN/PartyFrames-Light/main/docs/preview.png" alt="PartyFrames Light in game, showing Celestine and Hjalti" width="229">
+<img src="docs/preview.png" alt="PartyFrames Light in game, showing Celestine and Hjalti" width="229">
 
 *SE/AE development screenshot. Portraits come from SeverActions; the dog magicka bar is replaced by Canine Drives indicators.*
 
 ## Features
 
-- Shows actively following companions, including the vanilla follower slot and quest companions using standard follower state. SeverActions roster membership or Skyrim teammate status alone does not qualify. A recruited SeverActions companion currently following, an independent engine follower link, live player-targeted follow/escort/accompany package or supported Hearth camp package is required. SeverActions casual followers default off and can be enabled in settings. Their optional distance limit defaults on at 100 metres. A separate default-off setting limits the HUD to active recruited SeverActions companions.
+- Shows actively following companions, including the vanilla follower slot and quest companions using standard follower state. SeverActions roster membership or Skyrim teammate status alone does not qualify. Recruitment evidence includes a SeverActions follow link, standard current-follower membership with teammate status, an engine follower link, a live player-targeted follow/escort/accompany package or supported Hearth camp package. Recruited companions remain visible during combat, waiting and sandboxing; dismissal removes them when follow membership is cleared. SeverActions casual followers default off and can be enabled in settings. Their optional distance limit defaults on at 100 metres. A separate default-off setting limits the HUD to active recruited SeverActions companions.
 - Reads existing SeverActions portraits and follows its selected portrait-frame/font theme. A monogram appears when no portrait is available.
 - Move the party as a group or place individual cards. Change sizes, spacing, portrait visibility and numbers.
 - Limit rows and columns; extra cards are omitted. Minions and summons are optional.
@@ -81,6 +81,6 @@ For a bug report, include your Skyrim and SKSE versions, integration versions, s
 
 ## Build
 
-See [BUILDING.md](https://github.com/Nosimo-SN/PartyFrames-Light/blob/main/docs/BUILDING.md). Source is GPL-3.0-or-later; third-party headers and libraries retain their own notices under `include/` and `package/SKSE/Plugins/PartyLight/Licenses/`.
+See [BUILDING.md](docs/BUILDING.md). Source is GPL-3.0-or-later; third-party headers and libraries retain their own notices under `include/` and `package/SKSE/Plugins/PartyLight/Licenses/`.
 
 Severause created Magelight UI and SeverActions. Thanks also to the CommonLibSSE-NG contributors and the creator of Status Indicator Framework.

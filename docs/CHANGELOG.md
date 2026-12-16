@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.9 — retain recruited companions through package interruptions
+
+- Keeps recruited companions visible during combat, waiting and sandboxing using SeverActions' player follow LinkedRef and standard current-follower recruitment state, rather than requiring the current package to be Follow. Safe-interior waiting no longer vetoes a companion with live recruitment evidence.
+- Dismissal removes companions when follow membership is cleared. Roster or teammate status alone remains insufficient; no previous-inclusion cache is used. Casual visibility, horse exclusion, surveillance exclusion, summons and companions-only settings remain authoritative. Travel, custody and schedule holds remain excluded.
+- Logs the resolved membership sources and each candidate's `severFollowLink` and `currentFollower` state for diagnosing third-party frameworks.
+- Regression coverage includes combat/sandbox/camp package interruptions and dismissal with stale roster/teammate flags. In-game verification remains pending.
+
 ## 0.4.8 — Magelight launcher card and unbound default shortcut
 
 - Registers a **PartyFrames Light** card using Magelight 1.11.0's launcher API, with a small portrait/name/vital-bars icon. Selecting it opens the existing paused settings/layout view through Magelight's own handoff. The view is registered for use over the game's main menu where Magelight supports main-menu pages.

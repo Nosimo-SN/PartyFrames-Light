@@ -20,12 +20,15 @@ struct FollowerEvidence {
     bool playerMinion{};
     bool excludedObservationPackage{};
     bool horse{};
+    bool severFollowLink{};
+    bool currentFollower{};
     bool operator==(const FollowerEvidence&) const = default;
 };
 enum class FollowerState {
     NotFollowing, SeverCasual, Camp, Waiting, SeverHeld, SeverRecruited,
     EngineFollowing, PackageFollowing, TeammateOnly, SeverRosterOnly, SummonShown, SummonHidden,
-    CasualShown, CasualOutOfRange, OnlySeverCompanions, KnownObservationPackage, HorseExcluded
+    CasualShown, CasualOutOfRange, OnlySeverCompanions, KnownObservationPackage, HorseExcluded,
+    CompanionMembership
 };
 struct FollowerOptions {
     bool showCasual{};
@@ -62,6 +65,7 @@ constexpr const char* FollowerStateName(FollowerState state) noexcept
     case FollowerState::OnlySeverCompanions: return "only-sever-companions-not-recruited";
     case FollowerState::KnownObservationPackage: return "excluded-suspicious-city-guards-observation-package";
     case FollowerState::HorseExcluded: return "horse-excluded-by-setting";
+    case FollowerState::CompanionMembership: return "active-companion-membership";
     default: return "no-active-follow-signal";
     }
 }
@@ -87,6 +91,20 @@ constexpr FollowerDecision ClassifyFollower(const FollowerEvidence& evidence, Fo
     if(evidence.playerMinion && !options.onlySeverCompanions)
         return {options.showSummons?FollowerState::SummonShown:FollowerState::SummonHidden,options.showSummons};
     if (evidence.campSandbox && !(evidence.severFlags & custody)) return {FollowerState::Camp,true};
+    // Waiting/relaxing and combat can replace the running follow package. Use
+    // recruitment-owned state instead: SA clears its follow LinkedRef on release;
+    // vanilla/framework dismissal removes CurrentFollowerFaction membership.
+    // Roster/teammate alone remains insufficient, and no remembered inclusion
+    // can keep a dismissed companion alive indefinitely.
+    constexpr std::uint32_t unavailable = 4u|8u|16u|32u|64u|256u;
+    if (evidence.severFlags & unavailable) return {FollowerState::SeverHeld,false};
+    if (((evidence.severFlags & severRoster) &&
+         ((evidence.severFlags & severFollowPackage) || evidence.severFollowLink || evidence.engineFollowingPlayer)) ||
+        ((evidence.currentFollower || evidence.engineFollowingPlayer) && evidence.playerTeammate)) {
+        if ((evidence.severFlags & severFollowPackage) && !evidence.waiting && !(evidence.severFlags & 2u))
+            return {FollowerState::SeverRecruited,true};
+        return {FollowerState::CompanionMembership,true};
+    }
     if (evidence.severFlags & heldElsewhere) return {FollowerState::SeverHeld,false};
     if (evidence.waiting) return {FollowerState::Waiting,false};
     if (evidence.severFlags & severFollowPackage) return {FollowerState::SeverRecruited,true};

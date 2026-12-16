@@ -110,14 +110,39 @@ int main()
     Check(questEscort,true,"Recruited former quest escort reappears with a live engine follower link");
     Check({.engineFollowingPlayer=true},true,"Quest follower without teammate flag qualifies through engine link");
     Check({.packageFollowingPlayer=true},true,"Quest escort/accompany package qualifies");
-    Check({.severFlags=1025,.waiting=true,.engineFollowingPlayer=true,.playerTeammate=true},false,"Wait overrides stale follow state");
+    Check({.severFlags=1025,.waiting=true,.engineFollowingPlayer=true,.playerTeammate=true},true,"Recruited companion remains during wait/sandbox without needing its current follow package");
     Check({.severFlags=1026,.waiting=true,.playerTeammate=true,.campSandbox=true},true,"Camp sandbox keeps a waiting roster companion visible");
     Check({.severFlags=1024,.waiting=true,.campSandbox=true},true,"Exact camp package qualifies even after teammate/follow state drops");
     Check({.severFlags=1026,.waiting=true,.playerTeammate=true},false,"Normal waiting companion still stays hidden without camp package");
     Check({.severFlags=1024,.campSandbox=false},false,"Unrelated home roster companion stays hidden");
     Check({.severFlags=1032,.campSandbox=true},false,"Custody still overrides a stale camp package");
-    for (auto flag : {2u,4u,8u,16u,32u,64u,256u})
+    for (auto flag : {4u,8u,16u,32u,64u,256u})
         Check({.severFlags=1025u|flag,.engineFollowingPlayer=true,.packageFollowingPlayer=true,.playerTeammate=true},false,"Parked/travel/custody/schedule companion must not qualify");
+    // A package switch removes packageFollowingPlayer, not recruitment state.
+    FollowerEvidence companion{.severFlags=1024,.playerTeammate=true,.severFollowLink=true};
+    Check(companion,true,"SA linked follow intent survives a combat override with no current follow package");
+    companion.severFlags|=2u;companion.waiting=true;
+    Check(companion,true,"SA linked follow intent survives safe-interior sandbox and waiting");
+    companion.campSandbox=true;
+    Check(companion,true,"Camp companion is visible");
+    companion.campSandbox=false;
+    Check(companion,true,"Combat replacing the camp package does not drop a recruited companion");
+    companion.severFollowLink=false;companion.severFlags=1024;
+    Check(companion,false,"Clearing follow intent removes a dismissed/home companion even with stale roster and teammate flags");
+    companion.severFlags=0;
+    Check(companion,false,"Full dismissal stays excluded");
+    FollowerEvidence vanilla{.playerTeammate=true,.currentFollower=true};
+    Check(vanilla,true,"Vanilla/framework recruited follower survives combat or sandbox replacing the follow package");
+    vanilla.waiting=true;
+    Check(vanilla,true,"Waiting does not revoke vanilla/framework recruitment");
+    vanilla.currentFollower=false;
+    Check(vanilla,false,"Dismissal removing current follower rank hides actor despite a stale teammate flag");
+    Check({.currentFollower=true},false,"Faction without teammate state is insufficient");
+    Check({.waiting=true,.engineFollowingPlayer=true,.playerTeammate=true},true,"Independent engine follower membership survives temporary waiting");
+    Check({.severFollowLink=true},false,"Unrostered stale SA link must not admit casual/dismissed actors");
+    Check({.severFlags=1,.playerTeammate=true,.severFollowLink=true,.currentFollower=true},false,"Casual default-off remains authoritative even with membership hints");
+    if(ClassifyFollower({.playerTeammate=true,.currentFollower=true},onlySever).included)
+        throw std::runtime_error("Companions-only must still exclude independent faction followers");
     using PartyLight::HasSurvivalPenalty;
     if(HasSurvivalPenalty(24.99f,1,true,true,false,false) || !HasSurvivalPenalty(25,1,true,true,false,false) ||
         HasSurvivalPenalty(100,0,true,true,false,false) || HasSurvivalPenalty(100,1,false,true,false,false) ||

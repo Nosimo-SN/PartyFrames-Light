@@ -36,6 +36,8 @@ using ThemeFn = std::uint32_t (*)(char*,std::uint32_t);
 ThemeFn getTheme{};
 RE::TESPackage* campSandbox{};
 RE::TESPackage* suspiciousGuardObservation{};
+RE::BGSKeyword* severFollowKeyword{};
+RE::TESFaction* currentFollowerFaction{};
 BusyFn busy{};
 PortraitPathFn portraitPath{};
 PortraitStampFn portraitStamp{};
@@ -195,7 +197,9 @@ bool IsActive(RE::Actor* actor, const std::set<RE::FormID>& following)
         .engineFollowingPlayer=following.contains(actor->GetFormID()),
         .playerTeammate=actor->IsPlayerTeammate(),
         .playerMinion=minion,
-        .horse=actor->IsHorse()
+        .horse=actor->IsHorse(),
+        .severFollowLink=severFollowKeyword && actor->GetLinkedRef(severFollowKeyword)==player,
+        .currentFollower=currentFollowerFaction && actor->GetFactionRank(currentFollowerFaction,false)>=0
     };
     if((flags&1u) && !(flags&1024u)) {
         auto* actorCell=actor->GetParentCell();auto* playerCell=player->GetParentCell();
@@ -228,13 +232,13 @@ bool IsActive(RE::Actor* actor, const std::set<RE::FormID>& following)
     const auto decision=PartyLight::ClassifyFollower(evidence,options);
     const FollowerObservation observation{evidence,decision,packageID,targetID,packageType,procedureType};
     const auto previous=followerObservations.find(actor->GetFormID());
-    const bool candidate=flags&1025u || evidence.engineFollowingPlayer || evidence.packageFollowingPlayer || evidence.playerTeammate || evidence.campSandbox || minion || evidence.excludedObservationPackage;
+    const bool candidate=flags&1025u || evidence.engineFollowingPlayer || evidence.packageFollowingPlayer || evidence.playerTeammate || evidence.campSandbox || minion || evidence.excludedObservationPackage || evidence.severFollowLink || evidence.currentFollower;
     if(candidate || previous!=followerObservations.end()) {
         if(previous==followerObservations.end() || previous->second!=observation) {
             const char* membership=(flags&1024u)?"sever-recruited":(flags&1u)?"sever-casual":"not-established-by-sever-api";
-            SKSE::log::info("Follower {}: {} [{:08X}]; state={} membership={} severFlags={} waiting={} engineLink={} liveFollowPackage={} teammate={} camp={} casualInRange={} horse={} package={:08X} packagePlugin={} packageType={} procedureType={} target={:08X}",
+            SKSE::log::info("Follower {}: {} [{:08X}]; state={} membership={} severFlags={} waiting={} engineLink={} liveFollowPackage={} teammate={} camp={} casualInRange={} horse={} severFollowLink={} currentFollower={} package={:08X} packagePlugin={} packageType={} procedureType={} target={:08X}",
                 decision.included?"included":"excluded",actor->GetDisplayFullName(),actor->GetFormID(),PartyLight::FollowerStateName(decision.state),membership,evidence.severFlags,evidence.waiting,
-                evidence.engineFollowingPlayer,evidence.packageFollowingPlayer,evidence.playerTeammate,evidence.campSandbox,evidence.casualInRange,evidence.horse,packageID,packagePlugin.empty()?"unknown":packagePlugin,packageType,procedureType,targetID);
+                evidence.engineFollowingPlayer,evidence.packageFollowingPlayer,evidence.playerTeammate,evidence.campSandbox,evidence.casualInRange,evidence.horse,evidence.severFollowLink,evidence.currentFollower,packageID,packagePlugin.empty()?"unknown":packagePlugin,packageType,procedureType,targetID);
         }
         if(!candidate) followerObservations.erase(actor->GetFormID());
         else followerObservations.insert_or_assign(actor->GetFormID(),observation);
@@ -428,6 +432,11 @@ void OnMessage(SKSE::MessagingInterface::Message* message)
         portraitStamp=reinterpret_cast<PortraitStampFn>(GetProcAddress(sa,"SAAPI_GetPortraitStamp"));
     }
     SKSE::log::info("SeverActions API {}; portraits {}",version ? version():0,portraitPath && portraitStamp);
+    if(auto* data=RE::TESDataHandler::GetSingleton()) {
+        severFollowKeyword=data->LookupForm<RE::BGSKeyword>(0xEB706,"SeverActions.esp");
+        currentFollowerFaction=data->LookupForm<RE::TESFaction>(0x5C84E,"Skyrim.esm");
+    }
+    SKSE::log::info("Companion membership sources: SeverActions follow keyword {:08X}; CurrentFollowerFaction {:08X}",severFollowKeyword?severFollowKeyword->GetFormID():0,currentFollowerFaction?currentFollowerFaction->GetFormID():0);
     if(auto* data=RE::TESDataHandler::GetSingleton()) campSandbox=data->LookupForm<RE::TESPackage>(0x801,"SeversHearth.esp");
     SKSE::log::info("Sever's Hearth camp package: {:08X}",campSandbox ? campSandbox->GetFormID():0);
     if(auto* data=RE::TESDataHandler::GetSingleton()) suspiciousGuardObservation=data->LookupForm<RE::TESPackage>(0x12CC,"suspiciouscityguards.esp");
@@ -469,7 +478,7 @@ void OnMessage(SKSE::MessagingInterface::Message* message)
             });
         }
     }).detach();
-    SKSE::log::info("PartyFrames Light 0.4.8 ready; runtime {}; settings hotkey scancode {} modifiers {} (0 = not set)",REL::Module::IsVR()?"VR":"SE/AE",hotkey.load(),modifiers.load());
+    SKSE::log::info("PartyFrames Light 0.4.9 ready; runtime {}; settings hotkey scancode {} modifiers {} (0 = not set)",REL::Module::IsVR()?"VR":"SE/AE",hotkey.load(),modifiers.load());
 }
 }
 SKSEPluginLoad(const SKSE::LoadInterface* skse)
