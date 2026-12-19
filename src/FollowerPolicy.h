@@ -22,6 +22,7 @@ struct FollowerEvidence {
     bool horse{};
     bool severFollowLink{};
     bool currentFollower{};
+    bool seranaFollower{};
     bool operator==(const FollowerEvidence&) const = default;
 };
 enum class FollowerState {
@@ -100,7 +101,7 @@ constexpr FollowerDecision ClassifyFollower(const FollowerEvidence& evidence, Fo
     if (evidence.severFlags & unavailable) return {FollowerState::SeverHeld,false};
     if (((evidence.severFlags & severRoster) &&
          ((evidence.severFlags & severFollowPackage) || evidence.severFollowLink || evidence.engineFollowingPlayer)) ||
-        ((evidence.currentFollower || evidence.engineFollowingPlayer) && evidence.playerTeammate)) {
+        ((evidence.currentFollower || evidence.seranaFollower || evidence.engineFollowingPlayer) && evidence.playerTeammate)) {
         if ((evidence.severFlags & severFollowPackage) && !evidence.waiting && !(evidence.severFlags & 2u))
             return {FollowerState::SeverRecruited,true};
         return {FollowerState::CompanionMembership,true};

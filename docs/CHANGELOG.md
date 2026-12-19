@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.11 — Serana's Dawnguard follower membership
+
+- Recognizes `DLC1SeranaFaction` together with player teammate state, so Serana remains visible when Dawnguard replaces her follow package with sandbox-around-player behavior and the engine follow link disappears.
+- Faction membership without teammate state is insufficient. Casual, companions-only and other exclusions remain in effect. This adds one conditional faction check for teammates and preserves 0.4.10's discovery budget.
+- Adds `seranaFollower` to candidate diagnostics and logs the resolved Dawnguard faction. Regression tests cover the observed follow/sandbox transition, waiting, dismissed state and option precedence. All four native suites pass. Local game tests confirmed stable follow/sandbox transitions, removal after dismissal and return after recruitment, with no slow-scan warnings or PartyLight errors in the tested sessions.
+
 ## 0.4.10 — spread follower discovery across game ticks
 
 - Replaces the once-per-second full actor classification with resumable game-thread slices: at most 32 actors, stopping between actors after 2 ms. Current party members and high-process actors take priority; low/unloaded actors are discovered in background passes. An individual engine/API call or portrait read cannot be interrupted by that budget.

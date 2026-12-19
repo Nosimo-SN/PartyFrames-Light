@@ -144,6 +144,20 @@ int main()
     if(ClassifyFollower({.playerTeammate=true,.currentFollower=true},onlySever).included)
         throw std::runtime_error("Companions-only must still exclude independent faction followers");
     using PartyLight::HasSurvivalPenalty;
+    FollowerEvidence serana{.severFlags=1024,.engineFollowingPlayer=true,.playerTeammate=true,.seranaFollower=true};
+    Check(serana,true,"Serana's observed Dawnguard follow state qualifies");
+    serana.engineFollowingPlayer=false;
+    Check(serana,true,"Dawnguard sandbox around player must not drop Serana when the engine link disappears");
+    serana.waiting=true;
+    Check(serana,true,"Recruited Serana remains visible through waiting and package overrides");
+    serana.playerTeammate=false;serana.waiting=false;
+    Check(serana,false,"Serana faction and stale roster alone must not admit dismissed Serana");
+    serana.severFlags=0;serana.playerTeammate=true;
+    Check(serana,true,"Dawnguard follower works without SeverActions roster registration");
+    if(ClassifyFollower(serana,{.onlySeverCompanions=true}).included)
+        throw std::runtime_error("Companions-only still requires roster registration for Serana");
+    serana.severFlags=1;
+    Check(serana,false,"Serana support must not bypass default casual exclusion");
     // Skipping recruitment lookups on unrelated actors must be semantically
     // identical, including waits, camps and the existing option precedence.
     for(auto flags:{0u,1u,1024u,1025u,1026u,1027u,1032u,1281u})
